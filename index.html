@@ -150,6 +150,7 @@
       font-size: 0.85rem;
       margin-bottom: 14px;
       display: none;
+      line-height: 1.4;
     }
 
     .alert.error { display: block; background: rgba(239, 68, 68, 0.14); border: 1px solid var(--danger); color: #fca5a5; }
@@ -183,6 +184,7 @@
 
     .link-row input {
       flex: 1;
+      min-width: 0;
       padding: 8px 10px;
       font-size: 0.8rem;
       background: var(--card);
@@ -203,11 +205,59 @@
       white-space: nowrap;
     }
 
+    .share-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .share-actions button {
+      padding: 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .share-actions button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .conn-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin: 0 auto 10px;
+      background: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+    }
+
+    .conn-badge.offline {
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+    }
+
+    .conn-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
     .pulse {
       text-align: center;
       color: var(--muted);
-      font-size: 0.9rem;
-      padding: 14px 0;
+      font-size: 0.88rem;
+      padding: 6px 0 14px;
     }
 
     /* Game Screen */
@@ -337,7 +387,7 @@
       <div id="joinForm" class="hidden">
         <div class="field">
           <label>Kod Bilik</label>
-          <input id="joinCodeInput" type="text" placeholder="Contoh: 4829" maxlength="10" style="text-transform: uppercase;" />
+          <input id="joinCodeInput" type="text" placeholder="Contoh: 9HPBD" maxlength="10" style="text-transform: uppercase;" />
         </div>
         <div class="field">
           <label>Nama Anda</label>
@@ -353,16 +403,29 @@
 
     <!-- VIEW 2: HOST WAITING -->
     <div id="waitingView" class="hidden">
+      <div style="text-align:center;">
+        <div id="connBadge" class="conn-badge">
+          <span class="conn-dot"></span>
+          <span id="connBadgeText">Lobby Aktif</span>
+        </div>
+      </div>
+
       <div class="share-box">
         <div style="text-align:center; font-size:0.78rem; color:var(--muted);">KOD BILIK</div>
         <div id="displayRoomCode" class="room-code">----</div>
         <div style="font-size:0.78rem; color:var(--muted); margin-bottom:6px;">Hantar link ini kepada Player 2:</div>
         <div class="link-row">
           <input id="shareLinkInput" type="text" readonly />
+        </div>
+        <div class="share-actions">
           <button onclick="copyShareLink()">Salin Link</button>
+          <button class="primary" onclick="nativeShareLink()">Kongsi Link</button>
         </div>
       </div>
-      <div class="pulse">Menunggu Player 2 masuk dengan password...</div>
+
+      <div class="pulse">Menunggu Player 2 masuk dengan password...<br><span style="font-size:0.76rem;">(Lepas hantar link, masuk balik ke sini)</span></div>
+
+      <button id="btnReconnect" class="btn hidden" onclick="manualHostReconnect()" style="margin-bottom:8px;">Sambung Semula Lobby</button>
       <button class="btn btn-secondary" onclick="leaveGame()">Batal Lobby</button>
     </div>
 
@@ -419,6 +482,9 @@
     let roomCode = '';
     let rematchReady = { host: false, guest: false };
     let joinTimeout = null;
+    let reconnectFallbackTimer = null;
+    let isLeaving = false;
+    let currentView = 'setupView';
 
     let gameState = {
       round: 1,
@@ -428,7 +494,7 @@
       guestSymbol: 'O',
       board: Array(9).fill(null),
       turn: 'X',
-      winner: null, // 'X' | 'O' | 'DRAW' | null
+      winner: null,
       winLine: null,
       scores: { host: 0, guest: 0, draw: 0 }
     };
@@ -454,6 +520,20 @@
       }
     })();
 
+    // Auto-reconnect bila pengguna kembali ke Chrome (selepas buka WhatsApp/app lain)
+    function handleReturnToApp() {
+      if (isLeaving || myRole !== 'host' || !roomCode) return;
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+
+      if (!peer || peer.destroyed || peer.disconnected) {
+        attemptHostReconnect();
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleReturnToApp);
+    window.addEventListener('focus', handleReturnToApp);
+    window.addEventListener('online', handleReturnToApp);
+
     function showAlert(msg, type = 'info') {
       const el = document.getElementById('alertBox');
       if (!msg) {
@@ -465,7 +545,17 @@
       el.textContent = msg;
     }
 
+    function setConnBadge(online, text) {
+      const badge = document.getElementById('connBadge');
+      const label = document.getElementById('connBadgeText');
+      const btn = document.getElementById('btnReconnect');
+      badge.classList.toggle('offline', !online);
+      label.textContent = text;
+      btn.classList.toggle('hidden', online);
+    }
+
     function showView(viewId) {
+      currentView = viewId;
       ['setupView', 'waitingView', 'gameView'].forEach(id => {
         document.getElementById(id).classList.toggle('hidden', id !== viewId);
       });
@@ -490,6 +580,10 @@
 
     function cleanupPeer() {
       if (joinTimeout) clearTimeout(joinTimeout);
+      if (reconnectFallbackTimer) clearTimeout(reconnectFallbackTimer);
+      joinTimeout = null;
+      reconnectFallbackTimer = null;
+
       if (activeConn) {
         try { activeConn.close(); } catch (_) {}
         activeConn = null;
@@ -510,6 +604,7 @@
         return;
       }
 
+      isLeaving = false;
       cleanupPeer();
       myRole = 'host';
       hostPassword = pass;
@@ -521,17 +616,55 @@
       btn.textContent = 'Menyambung ke server...';
       showAlert('');
 
-      peer = new Peer(PEER_PREFIX + roomCode, PEER_CONFIG);
+      initHostPeer(roomCode, false);
+    }
+
+    function initHostPeer(codeToUse, isRecovery = false) {
+      if (reconnectFallbackTimer) {
+        clearTimeout(reconnectFallbackTimer);
+        reconnectFallbackTimer = null;
+      }
+
+      if (peer) {
+        try { peer.destroy(); } catch (_) {}
+        peer = null;
+      }
+
+      peer = new Peer(PEER_PREFIX + codeToUse, PEER_CONFIG);
 
       peer.on('open', () => {
+        if (reconnectFallbackTimer) {
+          clearTimeout(reconnectFallbackTimer);
+          reconnectFallbackTimer = null;
+        }
+
+        const btn = document.getElementById('btnCreate');
         btn.disabled = false;
         btn.textContent = 'Cipta Lobby & Dapatkan Link';
 
-        const baseUrl = window.location.href.split('?')[0];
-        const shareUrl = `${baseUrl}?room=${roomCode}`;
-        document.getElementById('displayRoomCode').textContent = roomCode;
-        document.getElementById('shareLinkInput').value = shareUrl;
-        showView('waitingView');
+        setConnBadge(true, 'Lobby Aktif');
+
+        if (currentView === 'setupView') {
+          const baseUrl = window.location.href.split('?')[0];
+          const shareUrl = `${baseUrl}?room=${codeToUse}`;
+          document.getElementById('displayRoomCode').textContent = codeToUse;
+          document.getElementById('shareLinkInput').value = shareUrl;
+          showView('waitingView');
+          showAlert('');
+        } else if (isRecovery || currentView === 'waitingView') {
+          showAlert('Lobby aktif semula! Link dan kod bilik tadi masih boleh digunakan.', 'success');
+        }
+      });
+
+      peer.on('disconnected', () => {
+        if (isLeaving) return;
+        setConnBadge(false, 'Menyambung semula...');
+        if (currentView === 'waitingView') {
+          showAlert('Sambungan terputus seketika (keluar app). Menyambung semula secara automatik...', 'info');
+        }
+        if (document.visibilityState === 'visible') {
+          attemptHostReconnect();
+        }
       });
 
       peer.on('connection', (conn) => {
@@ -546,14 +679,68 @@
       });
 
       peer.on('error', (err) => {
+        const btn = document.getElementById('btnCreate');
         btn.disabled = false;
         btn.textContent = 'Cipta Lobby & Dapatkan Link';
+
         if (err.type === 'unavailable-id') {
-          createLobby(); // Cuba kod baru
+          if (!isRecovery && currentView === 'setupView') {
+            roomCode = generateRoomCode();
+            initHostPeer(roomCode, false);
+          } else {
+            // Sesi lama belum lepas lagi di server, cuba lagi selepas 2 saat
+            setConnBadge(false, 'Menyambung semula...');
+            reconnectFallbackTimer = setTimeout(() => {
+              if (!isLeaving && myRole === 'host') initHostPeer(roomCode, true);
+            }, 2000);
+          }
+          return;
+        }
+
+        // Ralat sambungan biasa bila browser masuk background
+        if (currentView === 'waitingView' || currentView === 'gameView') {
+          setConnBadge(false, 'Terputus — Cuba sambung semula');
+          showAlert('Sambungan ke server terganggu seketika. Tekan "Sambung Semula Lobby" jika belum bersambung.', 'info');
+          if (document.visibilityState === 'visible') {
+            attemptHostReconnect();
+          }
         } else {
           showAlert('Ralat sambungan: ' + err.message, 'error');
         }
       });
+    }
+
+    function attemptHostReconnect() {
+      if (isLeaving || myRole !== 'host' || !roomCode) return;
+      if (reconnectFallbackTimer) clearTimeout(reconnectFallbackTimer);
+
+      setConnBadge(false, 'Menyambung semula...');
+
+      if (!peer || peer.destroyed) {
+        initHostPeer(roomCode, true);
+        return;
+      }
+
+      if (peer.disconnected) {
+        try {
+          peer.reconnect();
+        } catch (_) {
+          initHostPeer(roomCode, true);
+          return;
+        }
+
+        // Jika selepas 3 saat masih belum bersambung, daftar semula kod bilik yang sama
+        reconnectFallbackTimer = setTimeout(() => {
+          if (!isLeaving && myRole === 'host' && (!peer || peer.disconnected || peer.destroyed)) {
+            initHostPeer(roomCode, true);
+          }
+        }, 3000);
+      }
+    }
+
+    function manualHostReconnect() {
+      showAlert('Menyambung semula lobby dengan kod ' + roomCode + '...', 'info');
+      initHostPeer(roomCode, true);
     }
 
     function handleHostIncoming(conn, data) {
@@ -570,7 +757,6 @@
           return;
         }
 
-        // Auth Berjaya -> Undi X dan O secara automatik
         activeConn = conn;
         gameState.guestName = (data.name || 'Player 2').slice(0, 16);
         gameState.scores = { host: 0, guest: 0, draw: 0 };
@@ -614,7 +800,6 @@
 
       gameState.board[index] = symbol;
 
-      // Semak menang
       let winLine = null;
       for (const line of WIN_LINES) {
         const [a, b, c] = line;
@@ -663,6 +848,7 @@
       if (!code) return showAlert('Sila masukkan kod bilik.', 'error');
       if (!pass) return showAlert('Sila masukkan password lobby.', 'error');
 
+      isLeaving = false;
       cleanupPeer();
       myRole = 'guest';
 
@@ -676,7 +862,7 @@
       joinTimeout = setTimeout(() => {
         resetJoinButton();
         cleanupPeer();
-        showAlert('Sambungan tamat masa. Pastikan kod bilik betul dan Host masih aktif.', 'error');
+        showAlert('Sambungan tamat masa. Pastikan Host berada di skrin lobby (status hijau) dan cuba semula.', 'error');
       }, 12000);
 
       peer.on('open', () => {
@@ -716,7 +902,7 @@
         });
 
         conn.on('close', () => {
-          if (!document.getElementById('gameView').classList.contains('hidden')) {
+          if (currentView === 'gameView') {
             showAlert('Host telah menutup lobby atau terputus sambungan.', 'error');
             showView('setupView');
           }
@@ -727,7 +913,7 @@
         if (joinTimeout) clearTimeout(joinTimeout);
         resetJoinButton();
         if (err.type === 'peer-unavailable') {
-          showAlert('Lobby tidak dijumpai! Semak kod bilik atau pastikan Host masih online.', 'error');
+          showAlert('Lobby belum aktif! Pastikan Host dah masuk semula ke skrin lobby dan cuba tekan Masuk lagi.', 'error');
         } else {
           showAlert('Ralat sambungan: ' + err.message, 'error');
         }
@@ -795,7 +981,6 @@
       const me = mySymbol();
       document.getElementById('roundBanner').textContent = `Pusingan #${gameState.round} • Anda bermain sebagai ${me}`;
 
-      // Scoreboard
       document.getElementById('symHost').textContent = gameState.hostSymbol;
       document.getElementById('symHost').className = `p-symbol ${gameState.hostSymbol}`;
       document.getElementById('nameHost').textContent = gameState.hostName + (myRole === 'host' ? ' (Anda)' : '');
@@ -808,7 +993,6 @@
 
       document.getElementById('scoreDraw').textContent = gameState.scores.draw;
 
-      // Highlight giliran
       const cardHost = document.getElementById('cardHost');
       const cardGuest = document.getElementById('cardGuest');
       cardHost.className = 'player-card';
@@ -822,7 +1006,6 @@
         }
       }
 
-      // Status bar
       const statusEl = document.getElementById('statusBar');
       if (gameState.winner === 'DRAW') {
         statusEl.textContent = 'Keputusan: SERI!';
@@ -838,7 +1021,6 @@
           : `Menunggu giliran ${turnName} (${gameState.turn})...`;
       }
 
-      // Board cells
       const cells = boardEl.querySelectorAll('.cell');
       cells.forEach((cell, idx) => {
         const val = gameState.board[idx];
@@ -856,7 +1038,7 @@
       const input = document.getElementById('shareLinkInput');
       if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(input.value).then(() => {
-          showAlert('Link berjaya disalin! Hantar ke WhatsApp/Telegram kawan kau.', 'success');
+          showAlert('Link berjaya disalin! Lepas hantar ke kawan, buka semula tab ini.', 'success');
         });
       } else {
         input.select();
@@ -865,10 +1047,25 @@
       }
     }
 
+    function nativeShareLink() {
+      const url = document.getElementById('shareLinkInput').value;
+      if (navigator.share) {
+        navigator.share({
+          title: 'Main X & O Online',
+          text: `Jom main X & O! Kod bilik: ${roomCode}`,
+          url: url
+        }).catch(() => {});
+      } else {
+        copyShareLink();
+      }
+    }
+
     function leaveGame() {
+      isLeaving = true;
+      roomCode = '';
+      myRole = null;
       cleanupPeer();
       showAlert('');
-      // Buang ?room= dari URL kalau nak cipta bilik baru
       if (window.history.replaceState) {
         window.history.replaceState({}, document.title, window.location.pathname);
       }
