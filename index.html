@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>X and O — Online Multiplayer</title>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"></script>
   <style>
     :root {
       --bg: #0f1115;
@@ -42,25 +42,11 @@
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
     }
 
-    .header {
-      text-align: center;
-      margin-bottom: 22px;
-    }
-
-    .header h1 {
-      font-size: 1.8rem;
-      letter-spacing: 2px;
-      font-weight: 800;
-    }
-
+    .header { text-align: center; margin-bottom: 22px; }
+    .header h1 { font-size: 1.8rem; letter-spacing: 2px; font-weight: 800; }
     .header h1 .tx { color: var(--x-color); }
     .header h1 .to { color: var(--o-color); }
-
-    .header p {
-      color: var(--muted);
-      font-size: 0.85rem;
-      margin-top: 4px;
-    }
+    .header p { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
 
     .tabs {
       display: grid;
@@ -90,10 +76,7 @@
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
     }
 
-    .field {
-      margin-bottom: 14px;
-    }
-
+    .field { margin-bottom: 14px; }
     .field label {
       display: block;
       font-size: 0.8rem;
@@ -115,9 +98,7 @@
       transition: border-color 0.2s;
     }
 
-    .field input:focus {
-      border-color: var(--accent);
-    }
+    .field input:focus { border-color: var(--accent); }
 
     .btn {
       width: 100%;
@@ -159,7 +140,25 @@
 
     .hidden { display: none !important; }
 
-    /* Waiting Room */
+    .conn-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin: 0 auto 12px;
+      background: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+    }
+
+    .conn-badge.offline {
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+    }
+
+    .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
     .share-box {
       background: var(--bg);
       border: 1px solid var(--border);
@@ -169,40 +168,22 @@
     }
 
     .room-code {
-      font-size: 1.6rem;
+      font-size: 1.7rem;
       font-weight: 800;
-      letter-spacing: 4px;
+      letter-spacing: 5px;
       text-align: center;
       color: var(--x-color);
       margin: 6px 0 10px;
     }
 
-    .link-row {
-      display: flex;
-      gap: 6px;
-    }
-
     .link-row input {
-      flex: 1;
-      min-width: 0;
+      width: 100%;
       padding: 8px 10px;
       font-size: 0.8rem;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 7px;
       color: var(--muted);
-    }
-
-    .link-row button {
-      padding: 8px 12px;
-      border-radius: 7px;
-      border: none;
-      background: var(--accent);
-      color: #fff;
-      font-size: 0.8rem;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
     }
 
     .share-actions {
@@ -229,38 +210,14 @@
       color: #fff;
     }
 
-    .conn-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.78rem;
-      padding: 4px 10px;
-      border-radius: 999px;
-      margin: 0 auto 10px;
-      background: rgba(34, 197, 94, 0.14);
-      color: #86efac;
-    }
-
-    .conn-badge.offline {
-      background: rgba(239, 68, 68, 0.14);
-      color: #fca5a5;
-    }
-
-    .conn-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: currentColor;
-    }
-
     .pulse {
       text-align: center;
       color: var(--muted);
       font-size: 0.88rem;
-      padding: 6px 0 14px;
+      padding: 8px 0 14px;
+      line-height: 1.5;
     }
 
-    /* Game Screen */
     .scoreboard {
       display: grid;
       grid-template-columns: 1fr auto 1fr;
@@ -287,17 +244,8 @@
     .p-name { font-size: 0.8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0; }
     .p-score { font-size: 1.15rem; font-weight: 700; }
 
-    .draw-box {
-      text-align: center;
-      font-size: 0.75rem;
-      color: var(--muted);
-    }
-
-    .draw-box strong {
-      display: block;
-      font-size: 1rem;
-      color: var(--text);
-    }
+    .draw-box { text-align: center; font-size: 0.75rem; color: var(--muted); }
+    .draw-box strong { display: block; font-size: 1rem; color: var(--text); }
 
     .status-bar {
       text-align: center;
@@ -332,45 +280,31 @@
       user-select: none;
     }
 
-    .cell:hover:not(.taken):not(.locked) {
-      background: #1f242f;
-      border-color: #4b5563;
-    }
-
+    .cell:hover:not(.taken):not(.locked) { background: #1f242f; border-color: #4b5563; }
     .cell.X { color: var(--x-color); }
     .cell.O { color: var(--o-color); }
     .cell.taken, .cell.locked { cursor: default; }
-    .cell.win {
-      background: rgba(34, 197, 94, 0.16);
-      border-color: var(--success);
-      transform: scale(1.03);
-    }
+    .cell.win { background: rgba(34, 197, 94, 0.16); border-color: var(--success); transform: scale(1.03); }
 
-    .round-banner {
-      text-align: center;
-      font-size: 0.82rem;
-      color: var(--muted);
-      margin-bottom: 12px;
-    }
+    .round-banner { text-align: center; font-size: 0.82rem; color: var(--muted); margin-bottom: 12px; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
       <h1><span class="tx">X</span> &amp; <span class="to">O</span></h1>
-      <p>Online 2-Player Lobby</p>
+      <p>Online 2-Player Lobby (Cloud Sync)</p>
     </div>
 
     <div id="alertBox" class="alert"></div>
 
-    <!-- VIEW 1: SETUP (CREATE / JOIN) -->
+    <!-- VIEW 1: SETUP -->
     <div id="setupView">
       <div class="tabs">
         <button id="tabCreate" class="tab-btn active" onclick="switchTab('create')">Cipta Lobby</button>
         <button id="tabJoin" class="tab-btn" onclick="switchTab('join')">Masuk Lobby</button>
       </div>
 
-      <!-- Create Form -->
       <div id="createForm">
         <div class="field">
           <label>Nama Anda</label>
@@ -383,7 +317,6 @@
         <button id="btnCreate" class="btn" onclick="createLobby()">Cipta Lobby &amp; Dapatkan Link</button>
       </div>
 
-      <!-- Join Form -->
       <div id="joinForm" class="hidden">
         <div class="field">
           <label>Kod Bilik</label>
@@ -406,7 +339,7 @@
       <div style="text-align:center;">
         <div id="connBadge" class="conn-badge">
           <span class="conn-dot"></span>
-          <span id="connBadgeText">Lobby Aktif</span>
+          <span id="connBadgeText">Cloud Aktif</span>
         </div>
       </div>
 
@@ -423,10 +356,17 @@
         </div>
       </div>
 
-      <div class="pulse">Menunggu Player 2 masuk dengan password...<br><span style="font-size:0.76rem;">(Lepas hantar link, masuk balik ke sini)</span></div>
-
-      <button id="btnReconnect" class="btn hidden" onclick="manualHostReconnect()" style="margin-bottom:8px;">Sambung Semula Lobby</button>
+      <div class="pulse">Menunggu Player 2 masuk...<br><span style="font-size:0.76rem;">Lobby kekal aktif di cloud walaupun kau buka WhatsApp.</span></div>
       <button class="btn btn-secondary" onclick="leaveGame()">Batal Lobby</button>
+    </div>
+
+    <!-- VIEW 2B: GUEST WAITING FOR HOST -->
+    <div id="guestWaitView" class="hidden">
+      <div class="pulse" style="padding: 26px 0;">
+        Password diterima!<br>
+        Menunggu Host kembali ke skrin untuk mulakan undian X &amp; O...
+      </div>
+      <button class="btn btn-secondary" onclick="leaveGame()">Keluar</button>
     </div>
 
     <!-- VIEW 3: GAME BOARD -->
@@ -460,46 +400,57 @@
   </div>
 
   <script>
-    const PEER_PREFIX = 'xando-my-room-';
-    const PEER_CONFIG = {
-      config: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' }
-        ]
-      }
-    };
+    const BROKERS = [
+      'wss://broker.emqx.io:8084/mqtt',
+      'wss://broker.hivemq.com:8884/mqtt'
+    ];
+    const TOPIC_ROOT = 'afiq-xando-v3';
     const WIN_LINES = [
       [0,1,2], [3,4,5], [6,7,8],
       [0,3,6], [1,4,7], [2,5,8],
       [0,4,8], [2,4,6]
     ];
 
-    let peer = null;
-    let activeConn = null;
+    const myId = 'p_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
+
+    let client = null;
+    let activeBrokerIdx = 0;
     let myRole = null; // 'host' | 'guest'
-    let hostPassword = '';
     let roomCode = '';
-    let rematchReady = { host: false, guest: false };
-    let joinTimeout = null;
-    let reconnectFallbackTimer = null;
+    let hostPassHash = '';
+    let guestPassHash = '';
+    let guestNameLocal = 'Player 2';
+    let lobbyValidated = false;
+    let connectTimer = null;
+    let lobbyCheckTimer = null;
     let isLeaving = false;
     let currentView = 'setupView';
+    let lastRenderedVersion = -1;
 
-    let gameState = {
-      round: 1,
-      hostName: 'Host',
-      guestName: 'Player 2',
-      hostSymbol: 'X',
-      guestSymbol: 'O',
-      board: Array(9).fill(null),
-      turn: 'X',
-      winner: null,
-      winLine: null,
-      scores: { host: 0, guest: 0, draw: 0 }
-    };
+    let gameState = freshState();
 
-    // Init board cells
+    function freshState() {
+      return {
+        version: 0,
+        round: 1,
+        hostId: null,
+        guestId: null,
+        hostName: 'Host',
+        guestName: 'Player 2',
+        hostSymbol: 'X',
+        guestSymbol: 'O',
+        board: Array(9).fill(null),
+        turn: 'X',
+        winner: null,
+        winLine: null,
+        scores: { host: 0, guest: 0, draw: 0 },
+        rematch: { host: false, guest: false },
+        event: null,
+        lastActionId: null
+      };
+    }
+
+    // Build 3x3 board
     const boardEl = document.getElementById('board');
     for (let i = 0; i < 9; i++) {
       const cell = document.createElement('div');
@@ -509,30 +460,57 @@
       boardEl.appendChild(cell);
     }
 
-    // Auto-detect ?room= in URL
+    // Detect ?room= and optional &b=
     (function checkUrlParams() {
       const params = new URLSearchParams(window.location.search);
       const code = params.get('room');
+      const b = parseInt(params.get('b'), 10);
+      if (!isNaN(b) && BROKERS[b]) activeBrokerIdx = b;
       if (code) {
         switchTab('join');
         document.getElementById('joinCodeInput').value = code.toUpperCase();
-        showAlert('Kod bilik dikesan dari link! Masukkan nama dan password untuk sertai.', 'info');
+        showAlert('Kod bilik dikesan dari link! Masukkan nama dan password untuk masuk.', 'info');
       }
     })();
 
-    // Auto-reconnect bila pengguna kembali ke Chrome (selepas buka WhatsApp/app lain)
-    function handleReturnToApp() {
-      if (isLeaving || myRole !== 'host' || !roomCode) return;
+    // Auto-reconnect segera bila balik dari WhatsApp
+    function wakeConnection() {
+      if (isLeaving || !client) return;
       if (document.visibilityState && document.visibilityState !== 'visible') return;
-
-      if (!peer || peer.destroyed || peer.disconnected) {
-        attemptHostReconnect();
+      if (!client.connected) {
+        try { client.reconnect(); } catch (_) {}
       }
     }
+    document.addEventListener('visibilitychange', wakeConnection);
+    window.addEventListener('focus', wakeConnection);
+    window.addEventListener('online', wakeConnection);
 
-    document.addEventListener('visibilitychange', handleReturnToApp);
-    window.addEventListener('focus', handleReturnToApp);
-    window.addEventListener('online', handleReturnToApp);
+    function hashPass(code, pass) {
+      const str = `${code}::${pass}::xando`;
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(16);
+    }
+
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 5; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    function topic(sub) {
+      return `${TOPIC_ROOT}/${roomCode}/${sub}`;
+    }
+
+    function pub(sub, obj, retain = false) {
+      if (!client || !client.connected) return;
+      const payload = obj === '' ? '' : JSON.stringify(obj);
+      client.publish(topic(sub), payload, { qos: 1, retain });
+    }
 
     function showAlert(msg, type = 'info') {
       const el = document.getElementById('alertBox');
@@ -548,15 +526,14 @@
     function setConnBadge(online, text) {
       const badge = document.getElementById('connBadge');
       const label = document.getElementById('connBadgeText');
-      const btn = document.getElementById('btnReconnect');
+      if (!badge) return;
       badge.classList.toggle('offline', !online);
       label.textContent = text;
-      btn.classList.toggle('hidden', online);
     }
 
     function showView(viewId) {
       currentView = viewId;
-      ['setupView', 'waitingView', 'gameView'].forEach(id => {
+      ['setupView', 'waitingView', 'guestWaitView', 'gameView'].forEach(id => {
         document.getElementById(id).classList.toggle('hidden', id !== viewId);
       });
     }
@@ -569,210 +546,152 @@
       document.getElementById('joinForm').classList.toggle('hidden', tab !== 'join');
     }
 
-    function generateRoomCode() {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-      let code = '';
-      for (let i = 0; i < 5; i++) {
-        code += chars[Math.floor(Math.random() * chars.length)];
-      }
-      return code;
+    function clearTimers() {
+      if (connectTimer) clearTimeout(connectTimer);
+      if (lobbyCheckTimer) clearTimeout(lobbyCheckTimer);
+      connectTimer = null;
+      lobbyCheckTimer = null;
     }
 
-    function cleanupPeer() {
-      if (joinTimeout) clearTimeout(joinTimeout);
-      if (reconnectFallbackTimer) clearTimeout(reconnectFallbackTimer);
-      joinTimeout = null;
-      reconnectFallbackTimer = null;
+    function disconnectClient() {
+      clearTimers();
+      if (client) {
+        try { client.end(true); } catch (_) {}
+        client = null;
+      }
+    }
 
-      if (activeConn) {
-        try { activeConn.close(); } catch (_) {}
-        activeConn = null;
-      }
-      if (peer) {
-        try { peer.destroy(); } catch (_) {}
-        peer = null;
-      }
+    function resetButtons() {
+      const c = document.getElementById('btnCreate');
+      c.disabled = false;
+      c.textContent = 'Cipta Lobby & Dapatkan Link';
+      const j = document.getElementById('btnJoin');
+      j.disabled = false;
+      j.textContent = 'Masuk Lobby';
     }
 
     // ==================== HOST FLOW ====================
     function createLobby() {
       const name = document.getElementById('hostNameInput').value.trim() || 'Player 1';
       const pass = document.getElementById('hostPassInput').value.trim();
-
-      if (!pass) {
-        showAlert('Sila tetapkan password lobby dulu.', 'error');
-        return;
-      }
+      if (!pass) return showAlert('Sila tetapkan password lobby dulu.', 'error');
 
       isLeaving = false;
-      cleanupPeer();
+      disconnectClient();
       myRole = 'host';
-      hostPassword = pass;
-      gameState.hostName = name;
       roomCode = generateRoomCode();
+      hostPassHash = hashPass(roomCode, pass);
+      gameState = freshState();
+      gameState.hostId = myId;
+      gameState.hostName = name;
 
       const btn = document.getElementById('btnCreate');
       btn.disabled = true;
-      btn.textContent = 'Menyambung ke server...';
+      btn.textContent = 'Menyambung ke cloud...';
       showAlert('');
 
-      initHostPeer(roomCode, false);
+      connectHostBroker(0);
     }
 
-    function initHostPeer(codeToUse, isRecovery = false) {
-      if (reconnectFallbackTimer) {
-        clearTimeout(reconnectFallbackTimer);
-        reconnectFallbackTimer = null;
-      }
+    function connectHostBroker(brokerIdx) {
+      activeBrokerIdx = brokerIdx;
+      clearTimers();
+      if (client) { try { client.end(true); } catch (_) {} }
 
-      if (peer) {
-        try { peer.destroy(); } catch (_) {}
-        peer = null;
-      }
+      client = mqtt.connect(BROKERS[brokerIdx], {
+        clientId: myId + '_' + Math.random().toString(36).slice(2, 6),
+        clean: true,
+        reconnectPeriod: 1500,
+        connectTimeout: 8000,
+        keepalive: 20
+      });
 
-      peer = new Peer(PEER_PREFIX + codeToUse, PEER_CONFIG);
-
-      peer.on('open', () => {
-        if (reconnectFallbackTimer) {
-          clearTimeout(reconnectFallbackTimer);
-          reconnectFallbackTimer = null;
+      // Fallback ke broker ke-2 kalau broker 1 lambat
+      connectTimer = setTimeout(() => {
+        if (!client || !client.connected) {
+          if (brokerIdx + 1 < BROKERS.length) {
+            connectHostBroker(brokerIdx + 1);
+          } else {
+            disconnectClient();
+            resetButtons();
+            showAlert('Gagal sambung ke server cloud. Semak internet dan cuba lagi.', 'error');
+          }
         }
+      }, 6500);
 
-        const btn = document.getElementById('btnCreate');
-        btn.disabled = false;
-        btn.textContent = 'Cipta Lobby & Dapatkan Link';
+      client.on('connect', () => {
+        clearTimers();
+        resetButtons();
+        setConnBadge(true, 'Cloud Aktif');
 
-        setConnBadge(true, 'Lobby Aktif');
+        client.subscribe([topic('guest'), topic('action')], { qos: 1 });
+
+        // Simpan maklumat lobby di cloud (retained)
+        pub('lobby', {
+          code: roomCode,
+          hostId: myId,
+          hostName: gameState.hostName,
+          passHash: hostPassHash,
+          createdAt: Date.now()
+        }, true);
 
         if (currentView === 'setupView') {
           const baseUrl = window.location.href.split('?')[0];
-          const shareUrl = `${baseUrl}?room=${codeToUse}`;
-          document.getElementById('displayRoomCode').textContent = codeToUse;
+          const bParam = activeBrokerIdx > 0 ? `&b=${activeBrokerIdx}` : '';
+          const shareUrl = `${baseUrl}?room=${roomCode}${bParam}`;
+          document.getElementById('displayRoomCode').textContent = roomCode;
           document.getElementById('shareLinkInput').value = shareUrl;
           showView('waitingView');
-          showAlert('');
-        } else if (isRecovery || currentView === 'waitingView') {
-          showAlert('Lobby aktif semula! Link dan kod bilik tadi masih boleh digunakan.', 'success');
         }
       });
 
-      peer.on('disconnected', () => {
-        if (isLeaving) return;
-        setConnBadge(false, 'Menyambung semula...');
-        if (currentView === 'waitingView') {
-          showAlert('Sambungan terputus seketika (keluar app). Menyambung semula secara automatik...', 'info');
-        }
-        if (document.visibilityState === 'visible') {
-          attemptHostReconnect();
-        }
-      });
+      client.on('offline', () => setConnBadge(false, 'Menyambung semula...'));
+      client.on('reconnect', () => setConnBadge(false, 'Menyambung semula...'));
 
-      peer.on('connection', (conn) => {
-        conn.on('data', (data) => handleHostIncoming(conn, data));
-        conn.on('close', () => {
-          if (conn === activeConn) {
-            activeConn = null;
-            showAlert('Player 2 telah terputus sambungan.', 'error');
+      client.on('message', (t, payload) => {
+        const raw = payload.toString();
+        if (!raw) return;
+        let data;
+        try { data = JSON.parse(raw); } catch (_) { return; }
+
+        if (t === topic('guest')) {
+          if (!data.guestId || data.passHash !== hostPassHash) return;
+          // Abaikan kalau player yang sama dah dalam game (reconnect)
+          if (gameState.guestId === data.guestId && currentView === 'gameView') return;
+          // Bilik dah penuh dengan orang lain
+          if (gameState.guestId && gameState.guestId !== data.guestId) return;
+
+          gameState.guestId = data.guestId;
+          gameState.guestName = (data.guestName || 'Player 2').slice(0, 16);
+          gameState.scores = { host: 0, guest: 0, draw: 0 };
+          gameState.round = 1;
+          startNewRound(true);
+        } else if (t === topic('action')) {
+          if (!data.by || data.by !== gameState.guestId) return;
+          if (data.id && data.id === gameState.lastActionId) return;
+
+          if (data.type === 'leave') {
+            gameState.guestId = null;
+            gameState.lastActionId = null;
+            pub('state', '', true);
+            pub('action', '', true);
+            pub('guest', '', true);
             showView('waitingView');
+            showAlert('Player 2 telah keluar dari lobby. Menunggu pemain baru...', 'info');
+            return;
           }
-        });
-      });
 
-      peer.on('error', (err) => {
-        const btn = document.getElementById('btnCreate');
-        btn.disabled = false;
-        btn.textContent = 'Cipta Lobby & Dapatkan Link';
+          if (data.round !== gameState.round) return;
+          gameState.lastActionId = data.id;
 
-        if (err.type === 'unavailable-id') {
-          if (!isRecovery && currentView === 'setupView') {
-            roomCode = generateRoomCode();
-            initHostPeer(roomCode, false);
-          } else {
-            // Sesi lama belum lepas lagi di server, cuba lagi selepas 2 saat
-            setConnBadge(false, 'Menyambung semula...');
-            reconnectFallbackTimer = setTimeout(() => {
-              if (!isLeaving && myRole === 'host') initHostPeer(roomCode, true);
-            }, 2000);
+          if (data.type === 'move') {
+            applyMove(data.index, gameState.guestSymbol);
+          } else if (data.type === 'rematch') {
+            gameState.rematch.guest = true;
+            checkRematch();
           }
-          return;
-        }
-
-        // Ralat sambungan biasa bila browser masuk background
-        if (currentView === 'waitingView' || currentView === 'gameView') {
-          setConnBadge(false, 'Terputus — Cuba sambung semula');
-          showAlert('Sambungan ke server terganggu seketika. Tekan "Sambung Semula Lobby" jika belum bersambung.', 'info');
-          if (document.visibilityState === 'visible') {
-            attemptHostReconnect();
-          }
-        } else {
-          showAlert('Ralat sambungan: ' + err.message, 'error');
         }
       });
-    }
-
-    function attemptHostReconnect() {
-      if (isLeaving || myRole !== 'host' || !roomCode) return;
-      if (reconnectFallbackTimer) clearTimeout(reconnectFallbackTimer);
-
-      setConnBadge(false, 'Menyambung semula...');
-
-      if (!peer || peer.destroyed) {
-        initHostPeer(roomCode, true);
-        return;
-      }
-
-      if (peer.disconnected) {
-        try {
-          peer.reconnect();
-        } catch (_) {
-          initHostPeer(roomCode, true);
-          return;
-        }
-
-        // Jika selepas 3 saat masih belum bersambung, daftar semula kod bilik yang sama
-        reconnectFallbackTimer = setTimeout(() => {
-          if (!isLeaving && myRole === 'host' && (!peer || peer.disconnected || peer.destroyed)) {
-            initHostPeer(roomCode, true);
-          }
-        }, 3000);
-      }
-    }
-
-    function manualHostReconnect() {
-      showAlert('Menyambung semula lobby dengan kod ' + roomCode + '...', 'info');
-      initHostPeer(roomCode, true);
-    }
-
-    function handleHostIncoming(conn, data) {
-      if (data.type === 'auth') {
-        if (activeConn && activeConn.open) {
-          conn.send({ type: 'error', message: 'Lobby ini sudah penuh (2/2 pemain).' });
-          setTimeout(() => conn.close(), 300);
-          return;
-        }
-
-        if (data.password !== hostPassword) {
-          conn.send({ type: 'auth_failed', message: 'Password salah! Sila cuba lagi.' });
-          setTimeout(() => conn.close(), 300);
-          return;
-        }
-
-        activeConn = conn;
-        gameState.guestName = (data.name || 'Player 2').slice(0, 16);
-        gameState.scores = { host: 0, guest: 0, draw: 0 };
-        gameState.round = 1;
-        startNewRound(true);
-        return;
-      }
-
-      if (conn !== activeConn) return;
-
-      if (data.type === 'move') {
-        applyMove(data.index, gameState.guestSymbol);
-      } else if (data.type === 'rematch') {
-        rematchReady.guest = true;
-        checkRematch();
-      }
     }
 
     function startNewRound(isFirst = false) {
@@ -783,12 +702,15 @@
       gameState.turn = 'X';
       gameState.winner = null;
       gameState.winLine = null;
+      gameState.rematch = { host: false, guest: false };
+      gameState.event = 'round_start';
+      gameState.lastActionId = null;
       if (!isFirst) gameState.round += 1;
-      rematchReady = { host: false, guest: false };
+      gameState.version += 1;
 
-      if (activeConn && activeConn.open) {
-        activeConn.send({ type: 'sync', state: gameState, event: 'round_start' });
-      }
+      pub('action', '', true);
+      pub('state', gameState, true);
+
       showView('gameView');
       const starter = hostGetsX ? gameState.hostName : gameState.guestName;
       showAlert(`Undian selesai! ${starter} dapat X (jalan dulu).`, 'success');
@@ -799,6 +721,7 @@
       if (gameState.winner || gameState.turn !== symbol || gameState.board[index] !== null) return;
 
       gameState.board[index] = symbol;
+      gameState.event = 'move';
 
       let winLine = null;
       for (const line of WIN_LINES) {
@@ -814,27 +737,26 @@
         gameState.winLine = winLine;
         if (symbol === gameState.hostSymbol) gameState.scores.host += 1;
         else gameState.scores.guest += 1;
-      } else if (gameState.board.every(cell => cell !== null)) {
+      } else if (gameState.board.every(c => c !== null)) {
         gameState.winner = 'DRAW';
         gameState.scores.draw += 1;
       } else {
         gameState.turn = symbol === 'X' ? 'O' : 'X';
       }
 
-      if (activeConn && activeConn.open) {
-        activeConn.send({ type: 'sync', state: gameState });
-      }
+      gameState.version += 1;
+      pub('state', gameState, true);
       showAlert('');
       renderGame();
     }
 
     function checkRematch() {
-      if (rematchReady.host && rematchReady.guest) {
+      if (gameState.rematch.host && gameState.rematch.guest) {
         startNewRound(false);
       } else {
-        if (activeConn && activeConn.open) {
-          activeConn.send({ type: 'rematch_status', ready: rematchReady });
-        }
+        gameState.event = 'rematch_wait';
+        gameState.version += 1;
+        pub('state', gameState, true);
         updateRematchUI();
       }
     }
@@ -849,82 +771,119 @@
       if (!pass) return showAlert('Sila masukkan password lobby.', 'error');
 
       isLeaving = false;
-      cleanupPeer();
+      lobbyValidated = false;
+      lastRenderedVersion = -1;
+      disconnectClient();
+
       myRole = 'guest';
+      roomCode = code;
+      guestNameLocal = name;
+      guestPassHash = hashPass(code, pass);
 
       const btn = document.getElementById('btnJoin');
       btn.disabled = true;
       btn.textContent = 'Menyambung ke lobby...';
       showAlert('');
 
-      peer = new Peer(PEER_CONFIG);
+      client = mqtt.connect(BROKERS[activeBrokerIdx] || BROKERS[0], {
+        clientId: myId + '_' + Math.random().toString(36).slice(2, 6),
+        clean: true,
+        reconnectPeriod: 1500,
+        connectTimeout: 8000,
+        keepalive: 20
+      });
 
-      joinTimeout = setTimeout(() => {
-        resetJoinButton();
-        cleanupPeer();
-        showAlert('Sambungan tamat masa. Pastikan Host berada di skrin lobby (status hijau) dan cuba semula.', 'error');
-      }, 12000);
+      connectTimer = setTimeout(() => {
+        if (!client || !client.connected) {
+          disconnectClient();
+          resetButtons();
+          showAlert('Gagal sambung ke server cloud. Semak internet dan cuba lagi.', 'error');
+        }
+      }, 8000);
 
-      peer.on('open', () => {
-        const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
-        activeConn = conn;
+      client.on('connect', () => {
+        if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+        client.subscribe([topic('lobby'), topic('state'), topic('event')], { qos: 1 });
 
-        conn.on('open', () => {
-          conn.send({ type: 'auth', name, password: pass });
-        });
+        if (!lobbyValidated) {
+          lobbyCheckTimer = setTimeout(() => {
+            if (!lobbyValidated) {
+              disconnectClient();
+              resetButtons();
+              showAlert('Kod bilik tidak dijumpai atau lobby sudah ditutup.', 'error');
+            }
+          }, 5000);
+        }
+      });
 
-        conn.on('data', (data) => {
-          if (joinTimeout) clearTimeout(joinTimeout);
+      client.on('message', (t, payload) => {
+        const raw = payload.toString();
+        if (!raw) return;
+        let data;
+        try { data = JSON.parse(raw); } catch (_) { return; }
 
-          if (data.type === 'auth_failed' || data.type === 'error') {
-            resetJoinButton();
-            showAlert(data.message, 'error');
-            cleanupPeer();
+        if (t === topic('event')) {
+          if (data.type === 'host_closed') {
+            disconnectClient();
+            resetButtons();
+            showView('setupView');
+            showAlert('Host telah menutup lobby.', 'error');
+          }
+          return;
+        }
+
+        if (t === topic('lobby')) {
+          if (lobbyCheckTimer) { clearTimeout(lobbyCheckTimer); lobbyCheckTimer = null; }
+          if (lobbyValidated) return;
+
+          if (data.passHash !== guestPassHash) {
+            disconnectClient();
+            resetButtons();
+            showAlert('Password salah! Sila cuba lagi.', 'error');
             return;
           }
 
-          if (data.type === 'sync') {
-            resetJoinButton();
-            gameState = data.state;
-            if (data.event === 'round_start') {
-              rematchReady = { host: false, guest: false };
-              const starter = gameState.hostSymbol === 'X' ? gameState.hostName : gameState.guestName;
+          lobbyValidated = true;
+          resetButtons();
+          pub('guest', {
+            guestId: myId,
+            guestName: guestNameLocal,
+            passHash: guestPassHash,
+            joinedAt: Date.now()
+          }, true);
+
+          if (currentView === 'setupView') {
+            showAlert('');
+            showView('guestWaitView');
+          }
+          return;
+        }
+
+        if (t === topic('state')) {
+          if (!data.hostId) return;
+
+          if (data.guestId && data.guestId !== myId) {
+            disconnectClient();
+            resetButtons();
+            showView('setupView');
+            showAlert('Lobby ini sudah penuh (2/2 pemain).', 'error');
+            return;
+          }
+
+          if (data.guestId === myId) {
+            gameState = data;
+            showView('gameView');
+            if (data.event === 'round_start' && data.version !== lastRenderedVersion) {
+              const starter = data.hostSymbol === 'X' ? data.hostName : data.guestName;
               showAlert(`Undian selesai! ${starter} dapat X (jalan dulu).`, 'success');
-            } else {
+            } else if (data.event === 'move') {
               showAlert('');
             }
-            showView('gameView');
+            lastRenderedVersion = data.version;
             renderGame();
-          } else if (data.type === 'rematch_status') {
-            rematchReady = data.ready;
-            updateRematchUI();
           }
-        });
-
-        conn.on('close', () => {
-          if (currentView === 'gameView') {
-            showAlert('Host telah menutup lobby atau terputus sambungan.', 'error');
-            showView('setupView');
-          }
-        });
-      });
-
-      peer.on('error', (err) => {
-        if (joinTimeout) clearTimeout(joinTimeout);
-        resetJoinButton();
-        if (err.type === 'peer-unavailable') {
-          showAlert('Lobby belum aktif! Pastikan Host dah masuk semula ke skrin lobby dan cuba tekan Masuk lagi.', 'error');
-        } else {
-          showAlert('Ralat sambungan: ' + err.message, 'error');
         }
-        cleanupPeer();
       });
-    }
-
-    function resetJoinButton() {
-      const btn = document.getElementById('btnJoin');
-      btn.disabled = false;
-      btn.textContent = 'Masuk Lobby';
     }
 
     // ==================== SHARED ACTIONS & UI ====================
@@ -938,19 +897,30 @@
 
       if (myRole === 'host') {
         applyMove(index, gameState.hostSymbol);
-      } else if (activeConn && activeConn.open) {
-        activeConn.send({ type: 'move', index });
+      } else {
+        pub('action', {
+          id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          type: 'move',
+          index,
+          by: myId,
+          round: gameState.round
+        }, true);
       }
     }
 
     function requestRematch() {
       if (myRole === 'host') {
-        rematchReady.host = true;
+        gameState.rematch.host = true;
         checkRematch();
-      } else if (activeConn && activeConn.open) {
-        rematchReady.guest = true;
-        activeConn.send({ type: 'rematch' });
+      } else {
+        gameState.rematch.guest = true;
         updateRematchUI();
+        pub('action', {
+          id: 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          type: 'rematch',
+          by: myId,
+          round: gameState.round
+        }, true);
       }
     }
 
@@ -962,8 +932,8 @@
       }
       btn.classList.remove('hidden');
 
-      const iAmReady = myRole === 'host' ? rematchReady.host : rematchReady.guest;
-      const oppReady = myRole === 'host' ? rematchReady.guest : rematchReady.host;
+      const iAmReady = myRole === 'host' ? gameState.rematch.host : gameState.rematch.guest;
+      const oppReady = myRole === 'host' ? gameState.rematch.guest : gameState.rematch.host;
 
       if (iAmReady) {
         btn.disabled = true;
@@ -1038,12 +1008,12 @@
       const input = document.getElementById('shareLinkInput');
       if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(input.value).then(() => {
-          showAlert('Link berjaya disalin! Lepas hantar ke kawan, buka semula tab ini.', 'success');
+          showAlert('Link disalin! Terus hantar ke kawan.', 'success');
         });
       } else {
         input.select();
         document.execCommand('copy');
-        showAlert('Link berjaya disalin!', 'success');
+        showAlert('Link disalin!', 'success');
       }
     }
 
@@ -1053,7 +1023,7 @@
         navigator.share({
           title: 'Main X & O Online',
           text: `Jom main X & O! Kod bilik: ${roomCode}`,
-          url: url
+          url
         }).catch(() => {});
       } else {
         copyShareLink();
@@ -1062,14 +1032,30 @@
 
     function leaveGame() {
       isLeaving = true;
-      roomCode = '';
-      myRole = null;
-      cleanupPeer();
-      showAlert('');
-      if (window.history.replaceState) {
-        window.history.replaceState({}, document.title, window.location.pathname);
+      if (client && client.connected && roomCode) {
+        if (myRole === 'host') {
+          pub('event', { type: 'host_closed' }, false);
+          pub('lobby', '', true);
+          pub('guest', '', true);
+          pub('state', '', true);
+          pub('action', '', true);
+        } else if (myRole === 'guest') {
+          pub('guest', '', true);
+          pub('action', { id: 'l_' + Date.now(), type: 'leave', by: myId }, false);
+        }
       }
-      showView('setupView');
+      setTimeout(() => {
+        disconnectClient();
+        roomCode = '';
+        myRole = null;
+        lobbyValidated = false;
+        resetButtons();
+        showAlert('');
+        if (window.history.replaceState) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        showView('setupView');
+      }, 200);
     }
   </script>
 </body>
